@@ -28,5 +28,28 @@ PCAPNG, VLAN decoding and IPv6 are outside this reader's scope.
 
 Direction is preserved because each sender has its own sequence space. Captures
 can begin midstream. The reader exposes sequence numbers exactly as recorded,
-including on SYN packets. It reads one frame at a time. Ordering payload bytes,
-tracking gaps, and resolving overlaps belong to the subsequent reassembly stage.
+including on SYN packets. It reads one frame at a time.
+
+## Recover one direction
+
+```sh
+python reassemble.py sample.pcap 192.0.2.1:49152 192.0.2.2:8000
+```
+
+The example produces one data record for [100, 112), with hex payload
+`68656c6c6f20776f726c6400`. Each JSON line describes consecutive observed
+bytes or an interior gap. Start is inclusive and end is exclusive. Decode each
+data record with `bytes.fromhex(record["hex"])`. An empty selection produces
+zero records. Captures starting or ending midstream can establish only the
+range between the first and last observed payload bytes.
+
+Select one ordered pair of endpoints from a single connection lifetime.
+The reader accepts incomplete handshakes. On a SYN carrying data, the first
+payload byte is one position after the SYN. Sequence wraparound and spans of
+at least half the sequence space are outside the supported subset. This version
+rejects overlapping payloads, including retransmissions.
+
+Per direction, recovery buffers at most 4 MiB of captured payload and 16,384
+nonempty segments, then sorts by sequence and merges adjacent bytes. Temporary
+output buffers add memory proportional to the captured data. Missing ranges
+use two numbers regardless of their size.
