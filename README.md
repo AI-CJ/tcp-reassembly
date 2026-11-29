@@ -62,3 +62,17 @@ Per direction, recovery buffers at most 4 MiB of captured payload and 16,384
 nonempty segments, including repeats, then sorts by sequence and merges adjacent bytes. Temporary
 output buffers add memory proportional to the captured data. Missing ranges
 use two numbers regardless of their size.
+
+## Recover every connection
+
+Run `python reassemble.py sample.pcap` to get one JSON line per direction
+with observed payload. Each line contains the sender, receiver, data and gap
+records, and overlap counts. Both directions share a connection identifier
+made from the two sorted address/port pairs. For the sample, the client sends
+`hello world\x00` and the server replies `ok`.
+
+This mode assumes one connection lifetime per pair of endpoints. Split captures
+that reuse the same addresses and ports before running it. The 4 MiB and
+16,384-segment limits apply across the whole capture in this mode. Empty
+payloads do not consume either budget. A conflict stops processing with a
+nonzero exit status. Earlier directions may already have been printed.

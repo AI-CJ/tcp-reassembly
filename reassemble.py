@@ -73,6 +73,29 @@ def records(runs):
         yield dict(kind="data", start=start, end=previous_end, hex=data.hex())
 
 
+def recover_connections(segments):
+    """Group observed payload by connection and sender before merging byte ranges."""
+    directions = {}
+    count = total = 0
+    for segment in segments:
+        if not segment.payload:
+            continue
+        count += 1
+        total += len(segment.payload)
+        if count > MAX_SEGMENTS or total > MAX_PAYLOAD:
+            raise ValueError("capture exceeds payload or segment limit")
+        key = (segment.source, segment.destination)
+        directions.setdefault(key, []).append(segment)
+
+    for (source, destination), group in directions.items():
+        try:
+            runs, stats = recover_with_diagnostics(group, source, destination)
+        except ValueError as error:
+            raise ValueError(f"{source} -> {destination}: {error}") from error
+        yield dict(connection=sorted((source, destination)), source=source,
+                   destination=destination, records=list(records(runs)), diagnostics=stats)
+
+
 def endpoint(text):
     try:
         host, port = text.split(":")
@@ -87,12 +110,19 @@ def endpoint(text):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pcap", type=Path)
-    parser.add_argument("source", type=endpoint)
-    parser.add_argument("destination", type=endpoint)
+    parser.add_argument("source", type=endpoint, nargs="?")
+    parser.add_argument("destination", type=endpoint, nargs="?")
     args = parser.parse_args()
+    if (args.source is None) != (args.destination is None):
+        parser.error("provide both endpoints or omit both to recover all directions")
     try:
         with args.pcap.open("rb") as file:
-            runs, stats = recover_with_diagnostics(read_segments(file), args.source, args.destination)
+            segments = read_segments(file)
+            if args.source is None:
+                for direction in recover_connections(segments):
+                    print(json.dumps(direction))
+                sys.exit(0)
+            runs, stats = recover_with_diagnostics(segments, args.source, args.destination)
         if stats["repeated_bytes"]:
             print(json.dumps(stats), file=sys.stderr)
         for row in records(runs):
