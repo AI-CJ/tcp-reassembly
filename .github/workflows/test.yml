@@ -11,5 +11,10 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
+      - name: Install TShark for the offline comparison
+        run: |
+          sudo apt-get update -qq
+          sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tshark
+          tshark --version
       - run: python -m unittest discover -s tests -v
       - run: python examples/make_capture.py sample.pcap && python capture.py sample.pcap

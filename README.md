@@ -76,3 +76,18 @@ that reuse the same addresses and ports before running it. The 4 MiB and
 16,384-segment limits apply across the whole capture in this mode. Empty
 payloads do not consume either budget. A conflict stops processing with a
 nonzero exit status. Earlier directions may already have been printed.
+
+## Check recovered bytes against Wireshark
+
+With TShark (Wireshark's command-line tool) on your PATH, run
+`python -m unittest discover -s tests -p test_tshark.py -v`. The test creates
+the three-frame example, follows stream 0 in TShark, and compares both
+directions with the known payloads and the Python reassembler. To inspect the
+hex bytes yourself, run this against the example created above:
+
+```sh
+tshark -n -r sample.pcap -q -z follow,tcp,raw,0
+```
+
+The indented hex lines belong to the second endpoint. CI installs TShark for
+this check. Local test discovery skips the comparison when TShark is absent.
