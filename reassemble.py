@@ -2,6 +2,7 @@
 import argparse
 import json
 import operator
+import sys
 from ipaddress import IPv4Address
 from pathlib import Path
 
@@ -16,6 +17,12 @@ MAX_SEGMENTS = 16384
 
 def recover(segments, source, destination):
     """Return contiguous (sequence, bytes) runs, leaving interior holes separate."""
+    runs, _ = recover_with_diagnostics(segments, source, destination)
+    return runs
+
+
+def recover_with_diagnostics(segments, source, destination):
+    """Return recovered runs and counts of matching overlap in sequence order."""
     pieces = []
     total = 0
     for segment in segments:
@@ -30,6 +37,7 @@ def recover(segments, source, destination):
         pieces.append((start, segment.payload))
 
     pieces.sort(key=operator.itemgetter(0))
+    stats = dict(covered_segments=0, extending_overlaps=0, repeated_bytes=0)
     runs = []
     for start, payload in pieces:
         end = start + len(payload)
@@ -38,13 +46,22 @@ def recover(segments, source, destination):
         if runs:
             previous_start, previous_data = runs[-1]
             previous_end = previous_start + len(previous_data)
-            if start < previous_end:
-                raise ValueError(f"overlapping payload at sequence {start}")
-            if start == previous_end:
-                previous_data.extend(payload)
+            if start <= previous_end:
+                shared = min(previous_end - start, len(payload))
+                offset = start - previous_start
+                for i in range(shared):
+                    if previous_data[offset + i] != payload[i]:
+                        raise ValueError(f"conflicting payload at sequence {start + i}")
+                if shared:
+                    stats["repeated_bytes"] += shared
+                    if shared == len(payload):
+                        stats["covered_segments"] += 1
+                    else:
+                        stats["extending_overlaps"] += 1
+                previous_data.extend(payload[shared:])
                 continue
         runs.append((start, bytearray(payload)))
-    return [(start, bytes(data)) for start, data in runs]
+    return [(start, bytes(data)) for start, data in runs], stats
 
 
 def records(runs):
@@ -75,7 +92,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         with args.pcap.open("rb") as file:
-            runs = recover(read_segments(file), args.source, args.destination)
+            runs, stats = recover_with_diagnostics(read_segments(file), args.source, args.destination)
+        if stats["repeated_bytes"]:
+            print(json.dumps(stats), file=sys.stderr)
         for row in records(runs):
             print(json.dumps(row))
     except (OSError, ValueError, dpkt.UnpackError) as error:

@@ -46,10 +46,19 @@ range between the first and last observed payload bytes.
 Select one ordered pair of endpoints from a single connection lifetime.
 The reader accepts incomplete handshakes. On a SYN carrying data, the first
 payload byte is one position after the SYN. Sequence wraparound and spans of
-at least half the sequence space are outside the supported subset. This version
-rejects overlapping payloads, including retransmissions.
+at least half the sequence space are outside the supported subset.
+
+Recovery compares overlapping bytes. Matching copies appear once in the output.
+If two copies disagree, the command exits with an error naming the sequence
+number where it detected the mismatch. It emits no payload for that direction.
+
+When copies agree, the command reports any overlap as one JSON line on stderr.
+In sequence-sorted order, `covered_segments` counts segments already present in
+full and `extending_overlaps` counts segments that overlap and add a new tail.
+`repeated_bytes` counts extra copies of bytes. These counts describe the
+capture and cannot establish why a sender repeated a segment.
 
 Per direction, recovery buffers at most 4 MiB of captured payload and 16,384
-nonempty segments, then sorts by sequence and merges adjacent bytes. Temporary
+nonempty segments, including repeats, then sorts by sequence and merges adjacent bytes. Temporary
 output buffers add memory proportional to the captured data. Missing ranges
 use two numbers regardless of their size.
